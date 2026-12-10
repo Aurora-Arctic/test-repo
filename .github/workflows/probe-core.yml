@@ -1,0 +1,11 @@
+name: probe-core
+run-name: "probe-core | action=${{ github.event.action }} | pr=${{ github.event.pull_request.number }} | pos=${{ github.event.pull_request.stack.position }} | size=${{ github.event.pull_request.stack.size }} | stackbase=${{ github.event.pull_request.stack.base.ref }} | prbase=${{ github.event.pull_request.base.ref }} | draft=${{ github.event.pull_request.draft }}"
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft, closed]
+jobs:
+  noop:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo never
