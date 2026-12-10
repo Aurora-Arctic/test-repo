@@ -1,0 +1,55 @@
+name: gate-standin
+run-name: "gate-standin | action=${{ github.event.action }} | pr=${{ github.event.pull_request.number }} | pos=${{ github.event.pull_request.stack.position }} | size=${{ github.event.pull_request.stack.size }}"
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, closed, stacked]
+    branches:
+      - main
+      - 'feature/**'
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: ${{ github.event.action != 'edited' }}
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+jobs:
+  changes:
+    # The real gate stands a closed pull request's run down; here it is skipped, to use no runner.
+    if: github.event.pull_request.state != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find this pull request's place in its stack
+        id: stack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          POSITION: ${{ github.event.pull_request.stack.position }}
+          SIZE: ${{ github.event.pull_request.stack.size }}
+          BASE_SHA: ${{ github.event.pull_request.stack.base.sha }}
+        run: |
+          if [ -z "$SIZE" ] || [ -z "$BASE_SHA" ]; then
+            answer=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
+              --jq '.stack // {} | [.position, .size, .base.sha] | map(. // "" | tostring) | join("|")') || exit 1
+            # `|` keeps an empty field in its place, where a tab would close up.
+            IFS='|' read -r POSITION SIZE BASE_SHA <<< "$answer"
+            case "${POSITION:+p}${SIZE:+s}${BASE_SHA:+b}" in
+              '' | psb) ;;
+              *)
+                echo "::error::GitHub's answer holds only part of a stack: '$answer'"
+                exit 1
+                ;;
+            esac
+          fi
+          role=none
+          if [ -n "$SIZE" ] && [ -n "$BASE_SHA" ]; then
+            if [ "$POSITION" = "$SIZE" ]; then role=top; else role=lower; fi
+          fi
+          echo "role=$role" >> "$GITHUB_OUTPUT"
+          echo "base-sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
+      - name: Print the role
+        env:
+          EVENT_POSITION: ${{ github.event.pull_request.stack.position }}
+          ROLE: ${{ steps.stack.outputs.role }}
+          BASE: ${{ steps.stack.outputs.base-sha }}
+        run: echo "RESULT action=${{ github.event.action }} event_position=${EVENT_POSITION:-none} role=$ROLE base_sha=$BASE"
